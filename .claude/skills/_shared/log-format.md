@@ -95,6 +95,22 @@ File: `archive/filename_skipped.md`
 Reason: (short description if user gave one)
 ```
 
+For archive-collision duplicates detected by `process` Step 2.5, use the same `skip` operation with a structured reason:
+```markdown
+## [YYYY-MM-DD] skip | filename.md (duplicate)
+File: `archive/filename_duplicate_YYYY-MM-DD.md`
+Reason: byte-identical to archive/filename.md, already ingested as [[Source Page]] on YYYY-MM-DD
+```
+
+For revised sources (different content, same filename), a regular `ingest` entry is written instead, with a `Revises:` line:
+```markdown
+## [YYYY-MM-DD] ingest | Revised title
+File: `archive/filename_v2.md`
+Revises: [[Earlier Source Page]]
+Created: [[New Source Page-v2]]
+Updated: [[Entity A]], [[Concept B]]
+```
+
 ---
 
 ## How `queue` renders log entries

@@ -33,6 +33,10 @@ No tracking file needed. The folders are the state:
 To find pending work: list files in `inbox/`.
 To check if a file was already processed: check `archive/` or search `wiki/log.md`.
 
+**Archive collisions (re-dropped files):** If a file arrives in `inbox/` with the same name as one already in `archive/`, `process` checks byte-equality before ingest:
+- Identical → treated as a duplicate re-drop, moved to `archive/X_duplicate_{date}.md`, skipped.
+- Different → treated as a revised source, ingested with a `-v2` suffix and cross-linked to the prior Source page. Archive immutability is preserved — the original archive file is never overwritten.
+
 ---
 
 ## Page Size Budget

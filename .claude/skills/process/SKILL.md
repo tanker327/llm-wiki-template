@@ -53,6 +53,37 @@ Read in full. Extract: title (from filename and content), takeaways, entities me
 
 If the file has no obvious title: derive one from the filename slug, or ask the user.
 
+### Step 2.5 — Check for archive collision
+Before previewing, check whether `archive/{same-filename}` already exists (the file was processed in a prior session), and if so whether the content differs. Two cheap shell commands do the job:
+
+```bash
+# 1. Name collision?
+test -f "archive/$(basename inbox/X.md)" && echo "collision" || echo "clear"
+
+# 2. If collision, are they byte-identical?
+cmp -s inbox/X.md archive/X.md && echo "identical" || echo "different"
+```
+
+`cmp -s` returns exit 0 if identical, 1 if different, 2 on error. It bails on the first differing byte — faster than `diff` for this check, and handles binary content too. Then route by result:
+
+- **Byte-identical** → this is a duplicate re-drop. Do not re-ingest. Move `inbox/X.md` → `archive/X_duplicate_{YYYY-MM-DD}.md` (timestamp prevents collision with future duplicates), append a `skip` log entry with reason "duplicate of archive/X.md (already ingested)", and tell the user:
+  ```
+  ⚠️ `inbox/X.md` is byte-identical to `archive/X.md` (already ingested on YYYY-MM-DD as [[Source Page]]).
+  Moved to archive/X_duplicate_YYYY-MM-DD.md and skipped. Say "next" to continue.
+  ```
+  Stop here; do not run Step 3+.
+
+- **Different content** → this is a revised version of a previously-ingested source. Surface it in the preview (Step 3) with a `⚠️ Revised source` note. The ingest proceeds, but with these changes:
+  - Source filename in `wiki/sources/` gets a `-v2` (or `-v3`, etc.) suffix: `2026-04-14_my-article-v2.md`.
+  - The new Source page's body starts with a line: `> Revises [[earlier Source Page]] (archive/X.md, ingested YYYY-MM-DD).`
+  - The earlier Source page gets a reciprocal note under its body: `> Revised by [[new Source Page]] (YYYY-MM-DD).`
+  - The inbox file, once confirmed, moves to `archive/X_v2.md` (or `-v3`) to avoid overwriting the original archive file.
+  - `archive/` immutability is preserved — the original archive file is untouched.
+
+- **Archive file exists but empty or unreadable** → unusual state; flag to user before proceeding.
+
+This check must happen before any wiki writes. Never overwrite a file in `archive/`.
+
 ### Step 3 — Present the preview
 Output this structure. **Do not write any wiki files yet.**
 
@@ -78,6 +109,13 @@ Page size notes:      all within limits
 For entities/concepts, mark `(new)` vs `(existing [[Page]])` so the user sees at a glance what's being created. Compare against actual wiki state — list `wiki/entities/` and `wiki/concepts/` before deciding.
 
 For conflicts, check existing pages actually referenced by the takeaways. For size notes, see `references/size-limits.md` — flag both "will split" (over limit after this ingest) and "getting tight" (≥80% of limit).
+
+**If Step 2.5 flagged this as a revised source**, add a line to the preview above the takeaways:
+```
+⚠️ Revised source — `archive/X.md` already exists (ingested YYYY-MM-DD as [[Earlier Source]]).
+   This will create [[New Source Page-v2]] and cross-link both versions.
+   Inbox file will move to archive/X_v2.md.
+```
 
 ### Step 4 — Wait
 Do nothing until the user responds. Accept these as confirmation (case-insensitive): `ok`, `yes`, `yeah`, `yep`, `save`, `confirm`, `looks good`, `go`, `go ahead`, `do it`, `ship it`, `proceed`, or any clear affirmative.
@@ -114,7 +152,9 @@ Do nothing until the user responds. Accept these as confirmation (case-insensiti
 
 8. **Update `last_cited`** on every Source page for which this ingest newly added an inbound link. The Source page you just created in step 7 has `last_cited: today` from its own frontmatter — no separate bump needed. For pre-existing Source pages that got newly linked from an entity/concept page you updated in step 3/4, bump to today. See `../_shared/last-cited.md` for the full rule.
 
-9. **Move the inbox file.** `inbox/filename.md` → `archive/filename.md`. Use a single move (`mv`-equivalent), not copy-then-delete.
+9. **Move the inbox file.** `inbox/filename.md` → `archive/filename.md`. Use a single move (`mv`-equivalent), not copy-then-delete. **Before moving, verify `archive/filename.md` does not already exist** (Step 2.5 should have caught this earlier; this is a defensive check). If it does:
+   - For a revised source (Step 2.5 flagged it): destination is `archive/filename_v2.md` (or `-v3`, etc. — use the next available suffix).
+   - Otherwise: stop and report the collision; do not overwrite `archive/` content.
 
 10. **Update affected sub-indexes.**
     - New entity parent page → add row to `wiki/_index_entities.md`.
@@ -178,7 +218,11 @@ Proceed? (yes / no)
 Accept the same affirmative phrases as `next` mode Step 4. Do not proceed without one.
 
 ### Step 3 — Process each file
-For each file in order, run Step 5 substeps 1–12 from `next` mode — **no preview, no wait**, but otherwise identical including the per-file `ingest` log entry.
+For each file in order, run Step 2.5 (archive-collision check) then Step 5 substeps 1–12 from `next` mode — **no preview, no wait**, but otherwise identical including the per-file `ingest` log entry.
+
+Collision handling in auto mode:
+- Byte-identical duplicate → auto-resolve: move to `archive/X_duplicate_{date}.md`, append `skip` log entry, continue. Count in the summary as "Duplicates skipped: N".
+- Revised source → auto-resolve: ingest with `-v2` suffix, cross-link both versions, move inbox file to `archive/X_v2.md`. Count in the summary as "Revised sources: N".
 
 **Failure handling:** if a file fails mid-processing (parse error, malformed frontmatter, unresolvable name collision, etc.):
 - Do not leave partial state. If Source page was created but entity updates didn't complete, roll back the partial wiki writes for that file (delete the partial Source page and any new entity/concept pages that were created solely for this file; leave updates to pre-existing pages in place with a note in the failure log).
@@ -196,6 +240,8 @@ Entity pages updated:  N
 Concept pages updated: N
 Pages split:           N
 Conflicts flagged:     N (list: ⚠️ [[Page A]] vs [[Page B]])
+Duplicates skipped:    N (list: filename — already ingested as [[Page]])
+Revised sources:       N (list: filename → [[Page-v2]] revises [[Page]])
 Failures:              N (list: filename — reason)
 ─────────────────────────────────────────────
 ```

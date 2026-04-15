@@ -49,14 +49,33 @@ Match operation names exactly. Note that `ingest` is a prefix of `auto-ingest` �
 
 If `wiki/log.md` doesn't exist: omit the "Recent activity" section entirely and add a one-line hint: `No activity logged yet — run `next` to start ingesting.`
 
-### Step 4 — Detect stale state
-If inbox has files **and** the last 5 log entries contain zero `ingest` or `auto-ingest` entries, surface it in the report above the recent activity:
+### Step 4 — Detect stale state and archive-collision candidates
 
+**Stale state:** If inbox has files **and** the last 5 log entries contain zero `ingest` or `auto-ingest` entries, surface it:
 ```
 ⚠️ Inbox has N files but no recent ingests.
 ```
-
 This prevents the user from forgetting the queue while running queries/lints.
+
+**Archive-collision candidates:** For each inbox file, check whether `archive/{same-filename}` exists. One cheap shell pass finds all matches:
+
+```bash
+# List inbox filenames that also exist in archive/
+for f in inbox/*.md; do
+  name=$(basename "$f")
+  [ -f "archive/$name" ] && echo "$name"
+done
+```
+
+If any matches, list them as a warning:
+```
+⚠️ Archive collisions detected — these inbox filenames match existing archive files:
+  - inbox/X.md ⇄ archive/X.md (process will check byte-equality and auto-resolve as duplicate or revised source)
+  - inbox/Y.md ⇄ archive/Y.md
+```
+Don't read the content here; just list the name matches. `process` handles the byte-equality check (via `cmp -s`) and routing in its Step 2.5.
+
+Both warnings appear above the recent-activity section when present.
 
 ### Step 5 — Report
 
