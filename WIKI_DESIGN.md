@@ -71,13 +71,14 @@ The LLM never needs a separate list. Scan `inbox/` to find pending files.
 ---
 type: source
 title: "Page title"
-date: YYYY-MM-DD            # original publication date
+date: YYYY-MM-DD            # original publication date (omit field if unknown)
 ingested: YYYY-MM-DD        # date added to wiki
-last_cited: YYYY-MM-DD      # updated whenever another page links to this
+updated: YYYY-MM-DD         # last content edit
+last_cited: YYYY-MM-DD      # bumped when a page newly links to this (see .claude/skills/_shared/last-cited.md)
 status: active              # active | archived
-source_type: article | paper | video | note | data
-archived_path: archive/filename.md    # link to the original file in archive/
-url: https://...            # original URL if applicable
+source_type: article        # article | paper | video | note | data
+archived_path: archive/filename.md
+url: https://...            # omit field entirely if no URL
 author: ""
 tags: []
 ---
@@ -249,6 +250,7 @@ Five small files replace one large index. The LLM navigates in 3 hops — never 
 Pages: N | Last updated: YYYY-MM-DD
 
 ## Navigation
+- **Overview of the whole topic** → [[overview]]
 - Tools / models / people   → [[_index_entities]]
 - Techniques / concepts     → [[_index_concepts]]
 - Source summaries          → [[_index_sources]]
@@ -258,6 +260,16 @@ Pages: N | Last updated: YYYY-MM-DD
 - [[Page A]]
 - [[Page B]]
 ```
+
+**Who maintains `wiki/index.md` and when:**
+
+| Writer | Trigger | What it writes |
+|--------|--------|----------------|
+| `process` | End of every ingest | Bumps `Pages: N | Last updated:` when page count changed or Core Pages edited. Adds to Core Pages if new page meets `source_count ≥ 3` + core-topic rule. |
+| `overview` | On rewrite | Adds link to `[[overview]]` under Navigation if missing. Bumps header stamp unconditionally. |
+| `lint` | On confirmed fixes | Prunes stale / deprecated Core Pages. Bumps header stamp on any change. |
+
+Whichever writer touches `index.md` is also responsible for bumping the `Last updated:` date — the field is always today for the most recent writer. `Pages:` counts parent pages across `wiki/{entities,concepts,sources,synthesis}/` — sub-pages excluded.
 
 **`wiki/_index_entities.md`:**
 ```markdown
@@ -359,22 +371,29 @@ High-level synthesis of the entire wiki topic. Rewritten every 10 ingests or on 
 
 ## 6. Frontmatter Reference
 
+Canonical, authoritative table (`.claude/skills/_shared/frontmatter.md` is the skill-layer view and stays in sync with this):
+
 | Field | Type | Applies to | Notes |
 |-------|------|-----------|-------|
-| `type` | enum | all | `source / entity / concept / synthesis` |
-| `title` | string | all | Matches filename |
-| `updated` | date | all | Last modified date |
-| `tags` | array | all | Can be empty |
+| `type` | enum | content pages | `source / entity / concept / synthesis`. Special files (`overview.md`, `index.md`, `log.md`, `_index_*.md`) have no `type` |
+| `title` | string | all pages with frontmatter | Matches filename stem |
+| `updated` | date | all | Last content edit. Not bumped for pure `last_cited` edits |
+| `tags` | array | all content pages | `[]` is fine |
 | `status` | enum | source | `active / archived` |
-| `last_cited` | date | source | Updated when another page links here |
+| `last_cited` | date | source | Bumped when a page newly links here, or `query` cites in answer. See `_shared/last-cited.md` |
 | `archived_path` | path | source | Path to original file in `archive/` |
-| `source_count` | int | entity, concept | Number of sources that informed this page |
-| `date` | date | source | Original publication date |
+| `source_count` | int | entity, concept (parents only) | Distinct sources contributing; never double-counts re-ingests |
+| `date` | date | source | Original publication date — omit field entirely if unknown |
 | `ingested` | date | source | Date added to wiki |
 | `source_type` | enum | source | `article / paper / video / note / data` |
-| `url` | string | source | Original URL |
+| `url` | string | source | Original URL — omit field entirely if none |
+| `author` | string | source | Optional; `""` if unknown |
 | `question` | string | synthesis | The question that triggered this page |
+| `created` | date | synthesis | Fixed on creation |
 | `confidence` | enum | synthesis | `high / medium / low` |
+| `parent` | string | entity/concept sub-pages | `"[[Parent Name]]"` — tracks split relationship |
+| `deprecated` | bool | any content page | `true` to mark obsolete; use instead of deletion |
+| `entities` / `concepts` / `sources` / `synthesis` | int | `overview.md` only | Flat page counts |
 
 ---
 

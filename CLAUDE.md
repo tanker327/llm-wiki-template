@@ -40,18 +40,16 @@ To check if a file was already processed: check `archive/` or search `wiki/log.m
 After every ingest, estimate the word count of pages you created or updated.
 **Split any page that exceeds its limit before finishing.**
 
+Summary (canonical rules + "how to split/compress" live in `.claude/skills/process/references/size-limits.md`):
+
 | Type | Limit | Action when exceeded |
 |------|-------|---------------------|
 | Source | 400 words | Compress; move details to entity/concept pages |
 | Entity | 1000 words | Split detail sections into `{Name}_{topic}.md` sub-pages |
-| Concept | 1200 words | Split detail sections into `{Name}_{topic}.md` sub-pages |
+| Concept | 1200 words | Split into sub-pages |
 | Synthesis | No hard limit | Stay focused on the original question |
 
-Sub-pages get a navigation line at the top of the parent:
-```markdown
-> 📎 See also: [[Name_topic1]] · [[Name_topic2]]
-```
-Sub-pages are NOT listed in sub-indexes — only parent pages appear there.
+Sub-pages are NOT listed in sub-indexes — only parent pages appear there. The parent gets a `> 📎 See also: [[Name_topic1]] · [[Name_topic2]]` line.
 
 ---
 
@@ -111,22 +109,23 @@ Triggered by: **"next"**
    ─────────────────────────────────────────────
 
 5. WAIT for user response:
-   - Confirm ("ok" / "yes" / "save" / "confirm") → step 6
+   - Confirm ("ok" / "yes" / "save" / "confirm" / "go" / "do it" / any clear affirmative) → step 6
    - Discuss → answer questions, incorporate feedback, re-present if needed
-   - Skip ("skip") → move file to archive/ with a _skipped suffix, stop here
+   - Skip ("skip") → move file to archive/ with a _skipped suffix, log as `skip` operation, stop here
 
-6. On CONFIRM — execute full ingest:
-   a. Create Source page in wiki/sources/
+6. On CONFIRM — execute full ingest (order matters to avoid dangling links mid-run; see `process` skill for full detail):
+   a. Create empty stubs for every new entity and concept (frontmatter + `# Name` only)
+   b. Populate Entity pages in wiki/entities/
+   c. Populate Concept pages in wiki/concepts/
+   d. Check for contradictions → flag ⚠️ in both pages (conflicts stay on parent, never move to sub-pages)
+   e. Check page sizes → split oversized entity/concept pages; compress oversized sources
+   f. Create Source page in wiki/sources/
       Set archived_path: archive/filename.md
-   b. Update or create Entity pages in wiki/entities/
-   c. Update or create Concept pages in wiki/concepts/
-   d. Check for contradictions → flag ⚠️ in both pages
-   e. Check page sizes → split oversized pages immediately
-   f. Update last_cited on any Source pages referenced by new/updated pages
-   g. Move file: inbox/filename.md → archive/filename.md
-   h. Update affected sub-index files (_index_entities, _index_concepts, etc.)
-   i. Update wiki/index.md Core Pages if a high-value page was created
-   j. Append to wiki/log.md:
+   g. Bump last_cited on any Source pages this ingest newly linked to (not transitive — see `_shared/last-cited.md`)
+   h. Move file: inbox/filename.md → archive/filename.md
+   i. Update affected sub-indexes (new or updated rows in _index_entities, _index_concepts, _index_sources)
+   j. Update wiki/index.md — add to Core Pages only if new + source_count≥3 + core topic; bump Pages/Last-updated header
+   k. Append to wiki/log.md per `_shared/log-format.md`:
       ## [date] ingest | Title
       File: `archive/filename.md`
       Created: [[Source Page]]
@@ -144,6 +143,10 @@ Triggered by: **"next"**
 
    Say "next" to continue.
    ─────────────────────────────────────────────
+
+   After reporting, the skill also emits cadence hints when appropriate:
+   - "💡 Overview is stale (N ingests since last rewrite). Consider: update overview" when ≥10 ingests since last overview
+   - "💡 Recommended: run lint (N ingests since last health check)" when ≥20 ingests since last lint
 ```
 
 ---
@@ -278,11 +281,12 @@ Append lint report to wiki/log.md.
 
 ## Command Summary
 
-| Command | What it does |
-|---------|-------------|
-| `next` | Interactive: preview next inbox file, discuss, confirm to save |
-| `auto` | Batch: process all inbox files automatically |
-| `queue` | Show pending count and what's next |
-| `lint` | Full health check: pages, indexes, archive candidates |
-| `update overview` | Rewrite `wiki/overview.md` based on current state |
-| Any question | Query mode: navigate index, read pages, answer with citations |
+| Command | Skill | What it does |
+|---------|-------|-------------|
+| `next` | `process` | Interactive: preview next inbox file, discuss, confirm to save |
+| `auto` | `process` | Batch: process all inbox files automatically |
+| `queue` / `status` / `scan` | `queue` | Show pending count and what's next (read-only) |
+| `lint` | `lint` | Full health check: pages, indexes, archive candidates |
+| `update overview` | `overview` | Rewrite `wiki/overview.md` based on current state |
+| Any substantive question | `query` | Navigate index, read pages, answer with citations |
+| `skip` (inside `next` mode) | `process` | Move current file to `archive/{stem}_skipped{ext}`, log as `skip` |
